@@ -1,4 +1,3 @@
-
 /*
  * tests.c - Skenario pengujian Anggota 3 (bagian c dan d)
  *
@@ -53,9 +52,9 @@ static int32_t cur_id(void)
     return t ? (int32_t)t->id : -1;
 }
 
-static void spawn(void (*fn)(void *), const char *name)
+static int spawn(void (*fn)(void *), const char *name)
 {
-    task_spawn(name, fn, 0);
+    return task_spawn(name, fn, 0) != NULL;    /* 1 = berhasil */
 }
 
 /* ============================================================
@@ -152,10 +151,12 @@ void test_deadlock(void)
     fix_mode = 0;
     done_count = 0;
 
-    spawn(dl_t1, "dl-T1");
-    spawn(dl_t2, "dl-T2");
-
-    wait_all(2);
+    {
+        int n = spawn(dl_t1, "dl-T1");
+        n += spawn(dl_t2, "dl-T2");
+        wait_all(n);
+        if (n < 2) { kprintf("GAGAL: hanya %d thread dibuat\n", n); return; }
+    }
 
     mutex_init(&lock_a, "A");
     mutex_init(&lock_b, "B");
@@ -168,26 +169,29 @@ void test_deadlock(void)
     fix_mode = 1;
     done_count = 0;
 
-    spawn(dl_t1, "dl-T1");
-    spawn(dl_t2, "dl-T2");
-
-    wait_all(2);
+    {
+        int n = spawn(dl_t1, "dl-T1");
+        n += spawn(dl_t2, "dl-T2");
+        wait_all(n);
+        if (n < 2) { kprintf("GAGAL: hanya %d thread dibuat\n", n); return; }
+    }
 }
 
 /* ============================================================
  * (e) Pengujian Race Condition
  * ============================================================ */
 
-#define RACE_ITER 50000
+#define RACE_ITER 10000
 
 static volatile int race_counter;
 static mutex_t race_lock;
 
 static int race_use_mutex;  /* 0 = tanpa mutex, 1 = dengan mutex */
+static volatile int race_jalan[2];  /* putaran yang diselesaikan tiap thread */
 
 static void race_worker(void *arg)
 {
-    (void)arg;
+    int id = (int)(uint32_t)arg;       /* 0 = race-1, 1 = race-2 */
 
     for (int i = 0; i < RACE_ITER; i++) {
         if (race_use_mutex) {
@@ -206,6 +210,7 @@ static void race_worker(void *arg)
         }
 
         race_counter = tmp + 1;  /* Tulis */
+        race_jalan[id]++;
 
         if (race_use_mutex) {
             mutex_unlock(&race_lock);
@@ -219,25 +224,34 @@ static void race_jalankan(int pakai_mutex, const char *label)
 {
     race_use_mutex = pakai_mutex;
     race_counter = 0;
+    race_jalan[0] = race_jalan[1] = 0;
     done_count = 0;
 
-    spawn(race_worker, "race-1");
-    spawn(race_worker, "race-2");
+    kprintf("%s: berjalan...\n", label);
 
-    wait_all(2);
+    uint32_t f = irq_save();           /* kedua thread siap bersamaan */
+    int n = task_spawn("race-1", race_worker, (void *)0) != NULL;
+    n += task_spawn("race-2", race_worker, (void *)1) != NULL;
+    irq_restore(f);
 
+    wait_all(n);
+
+    if (n < 2) {
+        kprintf("GAGAL: hanya %d thread dibuat (slot penuh?)\n", n);
+        return;
+    }
+
+    kprintf("  race-1: %d putaran, race-2: %d putaran\n",
+            race_jalan[0], race_jalan[1]);
     kprintf("%s: %d (harapan %d) -> %s\n",
-            label,
-            race_counter,
-            2 * RACE_ITER,
-            race_counter == 2 * RACE_ITER
-                ? "BENAR"
-                : "SALAH (ada update hilang)");
+            label, race_counter, 2 * RACE_ITER,
+            race_counter == 2 * RACE_ITER ? "BENAR"
+                                          : "SALAH (ada update hilang)");
 }
 
 /* [DEMO-POIN4] Urutan cetak yang harus masuk ke Bab III:
-   "Tanpa mutex: < 100000 -> SALAH (ada update hilang)"
-   "Dengan mutex: 100000 -> BENAR"
+   "Tanpa mutex: < 20000 -> SALAH (ada update hilang)"
+   "Dengan mutex: 20000 -> BENAR"
    Itu perbandingan yang diminta PDF, bukan sekadar angka akhir. */
 void test_race(void)
 {

@@ -89,6 +89,7 @@ static task_t* pick_next(void) {
    context switch nyata. */
 static void schedule(void) {
     task_t* prev = current;
+    slice = 0;                  /* tiap pergantian mulai dari kuantum penuh */
     if (prev->state == TASK_RUNNING) prev->state = TASK_READY;
 
     task_t* next = pick_next();
@@ -367,13 +368,17 @@ void test_threads(void) {
 }
 
 /* Bukti preemption: dua thread loop TANPA yield, switch tetap bergantian. */
+#define SPIN_TICKS 60
+static volatile int spin_huruf[2];          /* jumlah huruf A dan B */
+
 static void spinner(void* arg) {
     char c = (char)(uint32_t)arg;
-    uint32_t end = timer_ticks() + 120;
-    uint32_t last = 0;
-    while (timer_ticks() < end) {
-        uint32_t now = timer_ticks();
-        if (now != last) { last = now; kputc(c); }
+    volatile uint32_t* cpu = &task_current()->cpu_ticks;
+    uint32_t last = (uint32_t)-1;
+    int n = 0;
+    while (n < SPIN_TICKS) {                /* 1 huruf per tick CPU milik thread ini */
+        uint32_t now = *cpu;
+        if (now != last) { last = now; kputc(c); n++; spin_huruf[c - 'A'] = n; }
     }
 }
 
@@ -383,15 +388,21 @@ static void spinner(void* arg) {
 void test_preempt(void) {
     reap_terminated();
     kprintf("Dua thread loop tanpa yield, 1 huruf = 1 tick CPU (Ctrl+C = batal):\n");
+    spin_huruf[0] = spin_huruf[1] = 0;      /* reset tiap run */
+    uint32_t f = irq_save();    /* A dan B siap bersamaan, A duluan */
     task_t* a = task_spawn("spin-A", spinner, (void*)'A');
     task_t* b = task_spawn("spin-B", spinner, (void*)'B');
+    irq_restore(f);
     if (!a || !b) {
         task_kill(a); task_kill(b);
         kprintf("gagal membuat thread: slot penuh\n");
         return;
     }
-    if (sleep_interruptible(1600)) { demo_abort(a, b); return; }
+    while (a->state != TASK_TERMINATED || b->state != TASK_TERMINATED) {
+        if (sleep_interruptible(50)) { demo_abort(a, b); return; }
+    }
     kputc('\n');
+    kprintf("huruf A=%d, B=%d\n", spin_huruf[0], spin_huruf[1]);
     kprintf("switch A=%u, B=%u (ganti tiap %d tick = %d ms)\n",
             a->switches, b->switches,
             task_get_quantum(), task_get_quantum() * 1000 / TIMER_HZ);

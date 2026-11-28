@@ -2,26 +2,6 @@
 #include "kernel.h"
 #include "svc.h"
 
-/* =====================================================================
- * PENANDA DEMO BAB III - tabel bukti per komponen PDF
- * ---------------------------------------------------------------------
- *   diag threads  -> poin 2 : NEW/READY/RUNNING/WAITING/TERMINATED
- *   diag preempt  -> poin 3 : A/B bergantian TANPA yield (RR nyata)
- *   diag race     -> poin 4 : tanpa mutex < 100000, dengan mutex = 100000
- *   diag deadlock -> poin 5 : blokir -> timeout -> lock ordering
- *
- * Poin 6 dan 8 tidak memakai entri `diag mem` / `diag protect` (sudah
- * dihapus). Bukti keduanya menyatu pada alur normal: `add`/`del` memakai
- * kmalloc/kfree dan melaporkan heap, sedangkan `login`/`logout` melakukan
- * transisi ring 0->3->#GP hardware->ring 0. Tanpa perintah demo tambahan.
- * Sub sistem memory/protect sendiri tetap utuh.
- *
- * Semua entri memanggil fungsi kernel asli di tests.c / task.c.
- * [UBAH] Kalau ingin kiosk terlihat "murni aplikasi", perintah ini bisa
- *   disembunyikan dari help (cli_register_root -> tidak dipanggil di
- *   cli_init), tetapi jangan dihapus fungsi test_*-nya.
- * ===================================================================== */
-
 typedef struct { const char* name; const char* desc; void (*fn)(void); } diag_entry_t;
 
 static const diag_entry_t diag_table[] = {
@@ -47,6 +27,12 @@ static void cmd_diag(int argc, char** argv) {
     diag_usage();
 }
 
+/* Perintah mandiri */
+static void cmd_race(int argc, char** argv)     { test_race(); }
+static void cmd_deadlock(int argc, char** argv) { test_deadlock(); }
+
 void cmd_diag_init(void) {
-    cli_register_root("diag", "jalankan uji kernel: diag <nama>", cmd_diag, 1);
+    cli_register_root("diag",     "jalankan uji kernel: diag <nama>", cmd_diag, 1);
+    cli_register_root("race",     "demo race condition",              cmd_race, 0);
+    cli_register_root("deadlock", "demo deadlock dan solusinya",      cmd_deadlock, 0);
 }
