@@ -9,6 +9,7 @@ static const diag_entry_t diag_table[] = {
     { "preempt",  "bukti preemption Round Robin (tanpa yield)",                test_preempt  },
     { "race",     "race condition: shared counter tanpa vs dengan mutex",     test_race     },
     { "deadlock", "deadlock 2 mutex + solusi lock ordering",                  test_deadlock },
+    { "protect",  "pengujian proteksi user/kernel dan mode root",              test_protect  },
 };
 #define DIAG_COUNT ((int)(sizeof(diag_table) / sizeof(diag_table[0])))
 
