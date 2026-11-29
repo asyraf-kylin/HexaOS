@@ -245,6 +245,7 @@ static void pad(const char* s, int width) {
 }
 
 void task_dump(void) {
+    uint32_t f = irq_save();    /* tabel tidak tersela teks thread lain */
     kprintf("ID  NAMA        STATUS      CPU(tick)  SWITCH\n");
     for (int i = 0; i < TASK_MAX; i++) {
         task_t* t = &tasks[i];
@@ -255,6 +256,7 @@ void task_dump(void) {
         pad(task_state_name(t->state), 10);
         kprintf("  %8u  %7u\n", t->cpu_ticks, t->switches);
     }
+    irq_restore(f);
 }
 
 int task_get_info(int idx, uint32_t* id, char* name, int max_name, task_state_t* state, uint32_t* cpu_ticks, uint32_t* switches) {
@@ -286,23 +288,32 @@ static void idle_entry(void* arg) {
 }
 
 /* Dua thread dengan tugas BERBEDA, supaya perubahan statusnya terlihat. */
+/* Cetak status, CPU, dan switch thread ini dalam satu baris utuh */
+static void cetak_status(const char* pesan) {
+    uint32_t f = irq_save();            /* tidak bisa disela thread lain */
+    task_t* t = task_current();
+    kprintf("[%s] %s cpu=%u sw=%u %s\n",
+            t->name, task_state_name(t->state),
+            t->cpu_ticks, t->switches, pesan);
+    irq_restore(f);
+}
+
 static void thread_counter(void* arg) {
-    for (int i = 1; i <= 3; i++) {
-        kprintf("  [counter] status=%s, menghitung %d/3\n",
-                task_state_name(task_current()->state), i);
+    static const char* const hitung[] = { "hitung 1/3", "hitung 2/3", "hitung 3/3" };
+    for (int i = 0; i < 3; i++) {
+        cetak_status(hitung[i]);
         task_sleep(200);
     }
-    kprintf("  [counter] selesai\n");
+    cetak_status("selesai");
 }
 
 static void thread_greeter(void* arg) {
-    static const char* const pesan[] = { "halo dari thread B", "sedang bekerja", "sampai jumpa" };
+    static const char* const pesan[] = { "halo", "bekerja", "sampai jumpa" };
     for (int i = 0; i < 3; i++) {
-        kprintf("  [greeter] status=%s, \"%s\"\n",
-                task_state_name(task_current()->state), pesan[i]);
+        cetak_status(pesan[i]);
         task_sleep(300);
     }
-    kprintf("  [greeter] selesai\n");
+    cetak_status("selesai");
 }
 
 /* Tidur di shell, tapi memeriksa Ctrl+C tiap 10 ms. Return 1 kalau diinterupsi. */
