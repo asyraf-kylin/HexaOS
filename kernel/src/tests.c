@@ -88,36 +88,67 @@ static int fix_mode;  /* 0 = deadlock, 1 = lock ordering */
 /* [DEMO-DEADLOCK] Timeout ini adalah "deteksi": mutex_timedlock() benar-benar
    menunggu sampai habis. Tanpa timeout, QEMU hang permanen saat skenario 1. */
 
+/* Satu baris log utuh: nama, status, cpu, switch, lalu pesan */
+#define LOG_DL(...) do { \
+        uint32_t f_ = irq_save(); \
+        task_t *t_ = task_current(); \
+        kprintf("[%s] %s cpu=%u sw=%u ", t_->name, \
+                task_state_name(t_->state), t_->cpu_ticks, t_->switches); \
+        kprintf(__VA_ARGS__); \
+        irq_restore(f_); \
+    } while (0)
+
+static void dl_t1(void *arg);
+static void dl_t2(void *arg);
+
+/* Jalankan T1 dan T2, tunggu selesai, lalu cetak status akhirnya */
+static int dl_jalankan(void)
+{
+    done_count = 0;
+    task_t *t[2];
+    t[0] = task_spawn("dl-T1", dl_t1, 0);
+    t[1] = task_spawn("dl-T2", dl_t2, 0);
+    int n = (t[0] != NULL) + (t[1] != NULL);
+    wait_all(n);
+    if (n < 2) { kprintf("GAGAL: hanya %d thread dibuat\n", n); return 0; }
+
+    task_sleep(20);                    /* tunggu benar-benar TERMINATED */
+    for (int i = 0; i < 2; i++)
+        kprintf("[%s] %s cpu=%u sw=%u (akhir)\n", t[i]->name,
+                task_state_name(t[i]->state), t[i]->cpu_ticks, t[i]->switches);
+    return 1;
+}
+
 static void dl_thread(mutex_t *first, mutex_t *second, const char *who)
 {
+    (void)who;                         /* nama diambil dari thread */
+
     if (fix_mode) {
         /* Solusi: kedua thread mengambil lock dengan urutan global yang sama */
         mutex_lock_ordered(first, second);
 
-        kprintf("[%s] memegang A dan B (urutan terurut), bekerja...\n", who);
+        LOG_DL("memegang A dan B (terurut)\n");
 
         task_yield();
 
         mutex_unlock_ordered(first, second);
 
-        kprintf("[%s] selesai tanpa deadlock\n", who);
+        LOG_DL("selesai tanpa deadlock\n");
     } else {
         mutex_lock(first);
 
-        kprintf("[%s] dapat '%s', menunggu '%s'...\n",
-                who, first->name, second->name);
+        LOG_DL("dapat '%s', tunggu '%s'\n", first->name, second->name);
 
         task_yield();  /* [DEMO-DEADLOCK] T1 pegang A, T2 pegang B; yielded dulu
                           supaya circular wait benar-benar terjadi. */
 
         if (!mutex_timedlock(second, DEADLOCK_TIMEOUT_TICKS)) {
             /* Deteksi dan pemulihan: timeout -> lepas lock yang dipegang */
-            kprintf("[%s] DEADLOCK TERDETEKSI (timeout) -> melepas '%s'\n",
-                    who, first->name);
+            LOG_DL("DEADLOCK (timeout), lepas '%s'\n", first->name);
 
             mutex_unlock(first);
         } else {
-            kprintf("[%s] dapat kedua lock\n", who);
+            LOG_DL("dapat kedua lock\n");
 
             mutex_unlock(second);
             mutex_unlock(first);
@@ -149,14 +180,7 @@ void test_deadlock(void)
     kprintf("== Skenario 1: deadlock (T1: A->B, T2: B->A) + deteksi timeout ==\n");
 
     fix_mode = 0;
-    done_count = 0;
-
-    {
-        int n = spawn(dl_t1, "dl-T1");
-        n += spawn(dl_t2, "dl-T2");
-        wait_all(n);
-        if (n < 2) { kprintf("GAGAL: hanya %d thread dibuat\n", n); return; }
-    }
+    if (!dl_jalankan()) return;
 
     mutex_init(&lock_a, "A");
     mutex_init(&lock_b, "B");
@@ -167,14 +191,7 @@ void test_deadlock(void)
     kprintf("== Skenario 2: solusi lock ordering ==\n");
 
     fix_mode = 1;
-    done_count = 0;
-
-    {
-        int n = spawn(dl_t1, "dl-T1");
-        n += spawn(dl_t2, "dl-T2");
-        wait_all(n);
-        if (n < 2) { kprintf("GAGAL: hanya %d thread dibuat\n", n); return; }
-    }
+    dl_jalankan();
 }
 
 /* ============================================================
@@ -193,7 +210,13 @@ static void race_worker(void *arg)
 {
     int id = (int)(uint32_t)arg;       /* 0 = race-1, 1 = race-2 */
 
+    LOG_DL("mulai\n");
+
     for (int i = 0; i < RACE_ITER; i++) {
+        if (i == RACE_ITER / 2) {
+            LOG_DL("putaran %d, counter=%d\n", i, race_counter);
+        }
+
         if (race_use_mutex) {
             mutex_lock(&race_lock);
         }
@@ -217,6 +240,7 @@ static void race_worker(void *arg)
         }
     }
 
+    LOG_DL("selesai %d putaran\n", race_jalan[id]);
     mark_done();
 }
 
@@ -230,9 +254,11 @@ static void race_jalankan(int pakai_mutex, const char *label)
     kprintf("%s: berjalan...\n", label);
 
     uint32_t f = irq_save();           /* kedua thread siap bersamaan */
-    int n = task_spawn("race-1", race_worker, (void *)0) != NULL;
-    n += task_spawn("race-2", race_worker, (void *)1) != NULL;
+    task_t *t[2];
+    t[0] = task_spawn(pakai_mutex ? "mutex-1" : "nomutex-1", race_worker, (void *)0);
+    t[1] = task_spawn(pakai_mutex ? "mutex-2" : "nomutex-2", race_worker, (void *)1);
     irq_restore(f);
+    int n = (t[0] != NULL) + (t[1] != NULL);
 
     wait_all(n);
 
@@ -241,8 +267,10 @@ static void race_jalankan(int pakai_mutex, const char *label)
         return;
     }
 
-    kprintf("  race-1: %d putaran, race-2: %d putaran\n",
-            race_jalan[0], race_jalan[1]);
+    task_sleep(20);                    /* tunggu benar-benar TERMINATED */
+    for (int i = 0; i < 2; i++)
+        kprintf("[%s] %s cpu=%u sw=%u (akhir)\n", t[i]->name,
+                task_state_name(t[i]->state), t[i]->cpu_ticks, t[i]->switches);
     kprintf("%s: %d (harapan %d) -> %s\n",
             label, race_counter, 2 * RACE_ITER,
             race_counter == 2 * RACE_ITER ? "BENAR"
