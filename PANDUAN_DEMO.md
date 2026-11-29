@@ -103,8 +103,9 @@ admin@hexa> diag deadlock
 
 admin@hexa> diag preempt
 Dua thread loop tanpa yield, 1 huruf = 1 tick CPU (Ctrl+C = batal):
-AAAAABBBBBAAAAABBBBBAAAAABBBBB...
-switch A=13, B=14 (ganti tiap 5 tick = 50 ms)
+AAAAABBBBBAAAAABBBBBAAAAABBBBB...  (grup pertama = 5 huruf, A duluan)
+huruf A=60, B=60
+switch A=12, B=12 (ganti tiap 5 tick = 50 ms)
 
 kiosk@hexa> add beli susu
 Tugas #0 ditambahkan.
@@ -126,9 +127,11 @@ Tugas #0 dihapus.
   heap (del): terpakai 840 B, tersedia 184 B
 ```
 
-Angka `50000`, `100000`, `switch A=13, B=14`, dan `heap (OOM)` di atas bukan
-hasil hitung manual — itu keluaran kernel yang sudah diverifikasi dengan
-`make clean && make` lalu dijalankan di QEMU.
+Angka `50000`, `100000`, `huruf A=60, B=60`, `switch A=12, B=12`, dan
+`heap (OOM)` di atas bukan hasil hitung manual — itu keluaran kernel yang sudah
+diverifikasi dengan `make clean && make` lalu dijalankan di QEMU. Kalau grup
+pertama tidak lima huruf atau baris `huruf A=...` hilang, berarti biner lama
+masih terpakai: jalankan `make clean && make` dulu.
 
 Angka heap sekarang memakai aturan **1 karakter = 1 byte**: `add loco` (4
 karakter) menambah 4 B, dan `vfsdump` menampilkan angka yang sama persis dengan

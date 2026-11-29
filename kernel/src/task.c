@@ -390,6 +390,7 @@ void test_preempt(void) {
     kprintf("Dua thread loop tanpa yield, 1 huruf = 1 tick CPU (Ctrl+C = batal):\n");
     spin_huruf[0] = spin_huruf[1] = 0;      /* reset tiap run */
     uint32_t f = irq_save();    /* A dan B siap bersamaan, A duluan */
+    slice = 0;                  /* kuantum penuh sejak tick pertama, grup awal = 5 */
     task_t* a = task_spawn("spin-A", spinner, (void*)'A');
     task_t* b = task_spawn("spin-B", spinner, (void*)'B');
     irq_restore(f);
@@ -398,6 +399,9 @@ void test_preempt(void) {
         kprintf("gagal membuat thread: slot penuh\n");
         return;
     }
+    /* Kalau Tab aktif, panel langsung menampilkan spin-A/spin-B di awal demo,
+       tidak menunggu refresh 50 ms pertama dari IRQ0. */
+    cli_hud_refresh();
     while (a->state != TASK_TERMINATED || b->state != TASK_TERMINATED) {
         if (sleep_interruptible(50)) { demo_abort(a, b); return; }
     }
