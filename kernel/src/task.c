@@ -327,8 +327,10 @@ static int sleep_interruptible(uint32_t ms) {
 }
 
 /* Buang thread TERMINATED sisa demo sebelumnya supaya tabel demo bersih.
-   Aman: thread TERMINATED sudah pindah dari stack-nya dan tidak dijadwalkan lagi. */
-static void reap_terminated(void) {
+   Aman: thread TERMINATED sudah pindah dari stack-nya dan tidak dijadwalkan lagi.
+   Dipakai tiap demo (threads/preempt/deadlock/race/protect) agar HUD hanya
+   menampilkan thread dari demo yang terakhir dijalankan. */
+void task_reap_terminated(void) {
     uint32_t f = irq_save();
     for (int i = 0; i < TASK_MAX; i++)
         if (tasks[i].state == TASK_TERMINATED) tasks[i].state = TASK_UNUSED;
@@ -346,7 +348,7 @@ static void demo_abort(task_t* a, task_t* b) {
    snapshot NEW -> READY/RUNNING -> WAITING (task_sleep) -> TERMINATED.
    Bisa dihapus kalau diag tidak dipakai, tapi PDF poin 2 butuh bukti status. */
 void test_threads(void) {
-    reap_terminated();
+    task_reap_terminated();
     task_t* a = task_create("counter", thread_counter, NULL);
     task_t* b = task_create("greeter", thread_greeter, NULL);
     if (!a || !b) {
@@ -397,7 +399,7 @@ static void spinner(void* arg) {
    tapi tetap bergantian karena IRQ0 memanggil schedule() tiap quantum_ticks.
    Ini bukti paling jelas kalau RR itu preemptive, bukan simulasi printf. */
 void test_preempt(void) {
-    reap_terminated();
+    task_reap_terminated();
     kprintf("Dua thread loop tanpa yield, 1 huruf = 1 tick CPU (Ctrl+C = batal):\n");
     spin_huruf[0] = spin_huruf[1] = 0;      /* reset tiap run */
     uint32_t f = irq_save();    /* A dan B siap bersamaan, A duluan */

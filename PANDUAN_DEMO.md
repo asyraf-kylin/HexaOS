@@ -55,7 +55,7 @@ rebuild** — `sysinfo` menampilkan kuantum yang sedang aktif.
 | 1. Boot & CLI | boot, `help`, `add`, `list` | logo ASCII, prompt, 3 perintah jalan | layar boot + `help` |
 | 2. Thread | `diag threads`, `purge` lalu `sysinfo` berulang | NEW → READY → RUNNING → WAITING → TERMINATED | tabel status thread |
 | 3. Round Robin | `diag preempt`, HUD via Tab setelah `login`, `sysinfo` | A/B bergantian; `CPU`/`SWITCH` bertambah | keluaran A/B + angka switch |
-| 4. Sinkronisasi | `diag race` | tanpa mutex `< 100000` (SALAH), dengan mutex `100000` (BENAR) | dua baris hasil |
+| 4. Sinkronisasi | `diag race` | tanpa mutex `< 20000` (SALAH), dengan mutex `20000` (BENAR) | dua baris hasil |
 | 5. Deadlock | `diag deadlock` | skenario 1 terblokir + timeout; skenario 2 selesai dengan lock ordering | dua skenario |
 | 6. Memori | `add` berulang dengan teks panjang, `sysinfo`, `del` | baris `heap (add)` naik sampai `kmalloc` gagal: "Penyimpanan penuh!"; `heap (del)` turun lagi setelah hapus | keluaran `add` OOM + `del` + `sysinfo` |
 | 7. VFS | `add`, `list`, `edit`, `done`, `del`, `vfsdump` | CRUD `todo_<id>.txt` di RAMDisk; kolom `Size` = `heap`, total cocok dengan `sysinfo` | papan tugas + tabel `vfsdump` |
@@ -85,9 +85,10 @@ admin  : edit 2 kerjakan laporan SO
 
 ```
 admin@hexa> diag race
-== Uji race condition: 2 thread x 50000 kenaikan ==
-Tanpa mutex: 50000 (harapan 100000) -> SALAH (ada update hilang)
-Dengan mutex: 100000 (harapan 100000) -> BENAR
+== Uji race condition: 2 thread x 10000 kenaikan ==
+Thread HUD: raceN-* = tanpa mutex, raceM-* = dengan mutex
+Tanpa mutex: 10000 (harapan 20000) -> SALAH (ada update hilang)
+Dengan mutex: 20000 (harapan 20000) -> BENAR
 
 admin@hexa> diag deadlock
 == Skenario 1: deadlock (T1: A->B, T2: B->A) + deteksi timeout ==
@@ -127,9 +128,11 @@ Tugas #0 dihapus.
   heap (del): terpakai 840 B, tersedia 184 B
 ```
 
-Angka `50000`, `100000`, `huruf A=60, B=60`, `switch A=12, B=12`, dan
+Angka `10000`, `20000`, `huruf A=60, B=60`, `switch A=12, B=12`, dan
 `heap (OOM)` di atas bukan hasil hitung manual — itu keluaran kernel yang sudah
-diverifikasi dengan `make clean && make` lalu dijalankan di QEMU. Kalau grup
+diverifikasi dengan `make clean && make` lalu dijalankan di QEMU. Nilai tanpa
+mutex bisa berbeda tiap run (di uji terakhir hasilnya tepat 10000, artinya
+separuh update hilang; nilainya selalu < 20000). Kalau grup
 pertama tidak lima huruf atau baris `huruf A=...` hilang, berarti biner lama
 masih terpakai: jalankan `make clean && make` dulu.
 
@@ -210,6 +213,17 @@ mendapatkan masalah sungguhan harus sengaja memasukkan bug sementara.
 Kenapa alur normal aman: `cached_active`/`cached_done` dikunci
 `mutex_counter`, dan setiap `add/done/del` ditutup `todo_recount()` yang
 menghitung ulang dari file VFS.
+
+Nama thread di HUD sengaja <= 8 karakter agar tampil utuh di kolom NAME:
+`raceN-1`/`raceN-2` untuk run **tanpa mutex**, dan `raceM-1`/`raceM-2`
+untuk run **dengan mutex**. HUD hanya menampilkan thread demo yang terakhir
+dijalankan: `diag race` memanggil `task_reap_terminated()` sehingga thread
+`diag deadlock` yang sudah TERMINATED hilang, dan sebaliknya `diag deadlock`
+membersihkan thread race. Thread race juga tidur 120 ms di awal supaya HUD
+(refresh 50 ms) sempat menangkap status WAITING-nya, lalu menunggu di barrier
+sampai kedua thread sama-sama bangun. Tanpa barrier, thread yang bangun lebih
+dulu bisa menyelesaikan seluruh loop sebelum thread kedua jalan, sehingga race
+tidak muncul dan hasilnya terlihat "BENAR" padahal seharusnya "SALAH".
 
 Eksperimen sementara (penanda `[DEMO-RACE]` di `kernel/src/todo.c`):
 

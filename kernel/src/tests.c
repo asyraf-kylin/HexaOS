@@ -172,6 +172,10 @@ static void dl_t2(void *arg)
 
 void test_deadlock(void)
 {
+    /* [DEMO-HUD] Bersihkan thread demo lain yang sudah TERMINATED supaya HUD
+       hanya menampilkan thread deadlock (bukan sisa race/threads/preempt). */
+    task_reap_terminated();
+
     mutex_init(&lock_a, "A");
     mutex_init(&lock_b, "B");
 
@@ -205,12 +209,26 @@ static mutex_t race_lock;
 
 static int race_use_mutex;  /* 0 = tanpa mutex, 1 = dengan mutex */
 static volatile int race_jalan[2];  /* putaran yang diselesaikan tiap thread */
+static volatile int race_awake[2];  /* barrier: 1 = thread sudah bangun */
+static volatile int race_solo;      /* 1 = hanya satu thread berhasil dibuat */
 
 static void race_worker(void *arg)
 {
-    int id = (int)(uint32_t)arg;       /* 0 = race-1, 1 = race-2 */
+    int id = (int)(uint32_t)arg;       /* 0 = thread 1, 1 = thread 2 */
 
     LOG_DL("mulai\n");
+
+    /* [DEMO-HUD] Jendela singkat di awal supaya HUD (refresh 50 ms) sempat
+       menangkap thread race sebagai WAITING sebelum balapan berjalan. */
+    task_sleep(120);
+
+    /* [DEMO-RACE] Barrier start: tanpa ini thread pertama bisa menyelesaikan
+       seluruh loop sebelum thread kedua bangun, sehingga race tidak muncul.
+       Keduanya menunggu sampai sama-sama bangun, baru mulai berbarengan. */
+    race_awake[id] = 1;
+    while (!race_solo && !(race_awake[0] && race_awake[1])) {
+        task_yield();
+    }
 
     for (int i = 0; i < RACE_ITER; i++) {
         if (i == RACE_ITER / 2) {
@@ -249,16 +267,21 @@ static void race_jalankan(int pakai_mutex, const char *label)
     race_use_mutex = pakai_mutex;
     race_counter = 0;
     race_jalan[0] = race_jalan[1] = 0;
+    race_awake[0] = race_awake[1] = 0;
+    race_solo = 0;
     done_count = 0;
 
     kprintf("%s: berjalan...\n", label);
 
     uint32_t f = irq_save();           /* kedua thread siap bersamaan */
     task_t *t[2];
-    t[0] = task_spawn(pakai_mutex ? "mutex-1" : "nomutex-1", race_worker, (void *)0);
-    t[1] = task_spawn(pakai_mutex ? "mutex-2" : "nomutex-2", race_worker, (void *)1);
+    /* [DEMO-HUD] Nama <= 8 karakter agar tampil utuh di kolom NAME HUD:
+       raceN-* = tanpa mutex (N = no mutex), raceM-* = dengan mutex. */
+    t[0] = task_spawn(pakai_mutex ? "raceM-1" : "raceN-1", race_worker, (void *)0);
+    t[1] = task_spawn(pakai_mutex ? "raceM-2" : "raceN-2", race_worker, (void *)1);
     irq_restore(f);
     int n = (t[0] != NULL) + (t[1] != NULL);
+    if (n < 2) race_solo = 1;   /* jangan biarkan barrier menunggu thread yang gagal dibuat */
 
     wait_all(n);
 
@@ -283,10 +306,16 @@ static void race_jalankan(int pakai_mutex, const char *label)
    Itu perbandingan yang diminta PDF, bukan sekadar angka akhir. */
 void test_race(void)
 {
+    /* [DEMO-HUD] Bersihkan thread deadlock/threads/preempt yang sudah
+       TERMINATED, jadi saat race berjalan HUD tidak lagi menampilkan
+       thread demo lain. */
+    task_reap_terminated();
+
     mutex_init(&race_lock, "race");
 
     kprintf("== Uji race condition: 2 thread x %d kenaikan ==\n",
             RACE_ITER);
+    kprintf("Thread HUD: raceN-* = tanpa mutex, raceM-* = dengan mutex\n");
 
     race_jalankan(0, "Tanpa mutex");
     race_jalankan(1, "Dengan mutex");
@@ -407,6 +436,9 @@ static void user_thread(void *arg)
    [JANGAN] mengganti protect_test_begin() dengan protect_init(). */
 void test_protect(void)
 {
+    /* [DEMO-HUD] Demo ini juga memakai HUD; bersihkan thread demo lama. */
+    task_reap_terminated();
+
     protect_test_begin();
 
     /*
