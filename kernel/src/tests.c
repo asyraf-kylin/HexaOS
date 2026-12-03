@@ -106,8 +106,8 @@ static int dl_jalankan(void)
 {
     done_count = 0;
     task_t *t[2];
-    t[0] = task_spawn(fix_mode ? "dl-T1-sc2" : "dl-T1-sc1", dl_t1, 0);
-    t[1] = task_spawn(fix_mode ? "dl-T2-sc2" : "dl-T2-sc1", dl_t2, 0);
+    t[0] = task_spawn(fix_mode ? "dl-T1-S2" : "dl-T1-S1", dl_t1, 0);
+    t[1] = task_spawn(fix_mode ? "dl-T2-S2" : "dl-T2-S1", dl_t2, 0);
     int n = (t[0] != NULL) + (t[1] != NULL);
     wait_all(n);
     if (n < 2) { kprintf("GAGAL: hanya %d thread dibuat\n", n); return 0; }
