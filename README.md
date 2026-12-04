@@ -99,14 +99,13 @@ HexaOS/
 │   ├── cmd/            # perintah CLI: info, todo, system, diag
 │   └── logo/           # logo ASCII dan Unicode
 ├── Makefile
-└── PANDUAN_MENJALANKAN.md
+└── PANDUAN_DEMO.md
 ```
 
 ## Dokumentasi
 
 | Dokumen | Isi |
 |---|---|
-| [`PANDUAN_MENJALANKAN.md`](PANDUAN_MENJALANKAN.md) | Panduan lengkap build, menjalankan di QEMU/ISO, penggunaan CLI, skenario uji, dan troubleshooting (bahan lampiran laporan) |
 | [`PANDUAN_DEMO.md`](PANDUAN_DEMO.md) | Penjelasan teknis dan skenario demo untuk Bab II & Bab III laporan |
 
 ## Tim Pengembang
@@ -118,5 +117,5 @@ HexaOS/
 
 ---
 
-> Catatan: repositori ini merupakan proyek akademik. Untuk langkah detail,
-> selalu rujuk [`PANDUAN_MENJALANKAN.md`](PANDUAN_MENJALANKAN.md).
+> Catatan: repositori ini merupakan proyek akademik. Untuk penjelasan teknis
+> tiap komponen dan skenario demo, rujuk [`PANDUAN_DEMO.md`](PANDUAN_DEMO.md).
