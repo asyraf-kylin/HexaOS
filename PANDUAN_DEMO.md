@@ -57,7 +57,7 @@ rebuild** — `sysinfo` menampilkan kuantum yang sedang aktif.
 | 3. Round Robin | `diag preempt`, HUD via Tab setelah `login`, `sysinfo` | A/B bergantian; `CPU`/`SWITCH` bertambah | keluaran A/B + angka switch |
 | 4. Sinkronisasi | `diag race` | tanpa mutex `< 20000` (SALAH), dengan mutex `20000` (BENAR) | dua baris hasil |
 | 5. Deadlock | `diag deadlock` | skenario 1 terblokir + timeout; skenario 2 selesai dengan lock ordering | dua skenario |
-| 6. Memori | `add` berulang dengan teks panjang, `sysinfo`, `del` | baris `heap (add)` naik sampai `kmalloc` gagal: "Penyimpanan penuh!"; `heap (del)` turun lagi setelah hapus | keluaran `add` OOM + `del` + `sysinfo` |
+| 6. Memori | `add` berulang dengan teks panjang, `sysinfo`, `vfsdump`, `del` | kolom `Heap` di `sysinfo`: `terpakai` naik sampai `kmalloc` gagal ("Penyimpanan penuh!"), lalu turun lagi setelah hapus | keluaran `add` OOM + `del` + `sysinfo`/`vfsdump` |
 | 7. VFS | `add`, `list`, `edit`, `done`, `del`, `vfsdump` | CRUD `todo_<id>.txt` di RAMDisk; kolom `Size` = `heap`, total cocok dengan `sysinfo` | papan tugas + tabel `vfsdump` |
 | 8. Proteksi | `login`, `del 1` sbg guest, `login`, `del 1`, `logout` | layar: "Anda telah menjadi root." / "kembali ke mode kiosk"; guest `del 1` Akses Ditolak, admin berhasil. Internal: iret ke CPL=3 → `hlt` ditolak #GP hardware → balik CPL=0 | screenshot layar + kode `arch/usermode.*` |
 
@@ -136,6 +136,10 @@ separuh update hilang; nilainya selalu < 20000). Kalau grup
 pertama tidak lima huruf atau baris `huruf A=...` hilang, berarti biner lama
 masih terpakai: jalankan `make clean && make` dulu.
 
+Catatan versi: baris `heap (add)`/`heap (del)` di blok log ini berasal dari
+versi sebelumnya. Pada HEAD `80d6040`, `add`/`del` tidak lagi mencetak baris
+heap; angka yang sama dibaca lewat `sysinfo` atau `vfsdump`.
+
 Angka heap sekarang memakai aturan **1 karakter = 1 byte**: `add loco` (4
 karakter) menambah 4 B, dan `vfsdump` menampilkan angka yang sama persis dengan
 `terpakai` di `sysinfo`. OOM tetap terjadi sebelum `terpakai` mencapai 1024 B
@@ -193,7 +197,7 @@ perintah**. "User space" di sini bukan proses terpisah: hanya `user_region`
 Yang **belum** jadi satu sumber kebenaran: `cli_run()` masih membaca
 `shell_root`, bukan `protect_get_priv()`. Karena itu kedua flag harus selalu
 diubah berpasangan seperti urutan di atas. `protect_syscall()` saat ini
-dipakai `test_protect()` (sudah tidak terdaftar di `diag`), bukan oleh
+dipakai `test_protect()` (tersedia lewat `diag protect`), bukan oleh
 `add`/`del`/`edit` — perintah kiosk langsung memanggil `todo_*` di kernel.
 
 Alokator di `memory.c` tidak punya fungsi uji terpisah: `add` memanggil
