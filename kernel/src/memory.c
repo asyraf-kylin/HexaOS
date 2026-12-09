@@ -40,7 +40,9 @@ static size_t tracked_payload_used = 0;
 void memory_init(void) {
     heap_capacity = HEAP_DEFAULT;
     heap_start = (block_meta_t *)heap_memory;
-    heap_start->size = heap_capacity - META_SIZE;
+    /* Ruang fisik memakai seluruh buffer heap_memory agar overhead metadata
+       tidak mengurangi kuota payload logis (heap_capacity). */
+    heap_start->size = HEAP_MAX - META_SIZE;
     heap_start->next = NULL;
     heap_start->free = 1;
     tracked_payload_used = 0;
@@ -50,6 +52,9 @@ void memory_init(void) {
 
 void *kmalloc(size_t size) {
     if (size == 0) return NULL;
+    if (size > heap_capacity || tracked_payload_used > heap_capacity - size) {
+        return NULL;
+    }
 
     size_t alloc_size = (size + 3) & ~3;
 
@@ -114,64 +119,7 @@ size_t memory_get_capacity(void) {
 int memory_set_capacity(size_t new_capacity) {
     if (new_capacity < HEAP_MIN || new_capacity > HEAP_MAX) return -1;
     new_capacity = (new_capacity + 3u) & ~(size_t)3u;
-    if (new_capacity == heap_capacity) return 0;
-
-    if (new_capacity > heap_capacity) {
-        block_meta_t *last = heap_start;
-        if (!last) return -1;
-        while (last->next) last = last->next;
-
-        size_t delta = new_capacity - heap_capacity;
-        if (last->free) {
-            last->size += delta;
-        } else {
-            if (delta < META_SIZE + 4u) return -1;
-            block_meta_t *added = (block_meta_t *)((uint8_t *)heap_memory + heap_capacity);
-            added->size = delta - META_SIZE;
-            added->next = NULL;
-            added->free = 1;
-            last->next = added;
-        }
-        heap_capacity = new_capacity;
-        return 0;
-    }
-
-    for (block_meta_t *b = heap_start; b; b = b->next) {
-        if (b->free) continue;
-        size_t start = (size_t)((uint8_t *)b - heap_memory);
-        if (start + META_SIZE + b->size > new_capacity) return -1;
-    }
-
-    block_meta_t *prev = NULL;
-    block_meta_t *cur = heap_start;
-    while (cur) {
-        block_meta_t *next = cur->next;
-        size_t start = (size_t)((uint8_t *)cur - heap_memory);
-        size_t end = start + META_SIZE + cur->size;
-        int drop = 0;
-
-        if (cur->free && start >= new_capacity) {
-            drop = 1;
-        } else if (cur->free && end > new_capacity) {
-            size_t room = new_capacity - start;
-            if (room <= META_SIZE) {
-                drop = 1;
-            } else {
-                cur->size = room - META_SIZE;
-            }
-        } else if (start >= new_capacity) {
-            return -1;
-        }
-
-        if (drop) {
-            if (prev) prev->next = next;
-            else      heap_start = next;
-        } else {
-            prev = cur;
-        }
-        cur = next;
-    }
-
+    if (new_capacity < tracked_payload_used) return -1;
     heap_capacity = new_capacity;
     return 0;
 }
